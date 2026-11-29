@@ -1,0 +1,27 @@
+# --- personal / machine specific ---
+calib.json
+config.local.json
+.env
+*.log
+# --- recordings, screenshots, captures (may contain personal notifications, accounts, copyrighted game art) ---
+runs/
+reference/
+data/
+dev_notes/
+archive/
+templates/
+shot_debug.png
+*.mp4
+*.png
+!docs/img/*.png
+# --- private working notes for AI agents (contain game-specific details) ---
+AGENTS.md
+CLAUDE.md
+docs/REPORT.md
+docs/GAME_AND_UI_KNOWLEDGE.md
+docs/SCRCPY_GUI_AUTOMATION_FORMAT.md
+docs/sample_run/
+# --- python ---
+__pycache__/
+*.pyc
+.venv/
