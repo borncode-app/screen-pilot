@@ -27,3 +27,4 @@ __pycache__/
 .venv/
 
 docs/RESEARCH_headless_control.md
+tools/_probe/

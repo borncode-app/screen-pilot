@@ -1,6 +1,7 @@
 """Fast vision autoplay for a mobile arcade-style mini game (research / portfolio project).
-Plays through the scrcpy WINDOW (real mouse clicks/drags, like you do) and reads the screen with mss,
-so reaction time is ~50 ms instead of ~1 s with adb.
+DEFAULT (headless): talks to the scrcpy server directly (video socket in, touch events out) - no window, no mouse,
+works with the PC screen off. Secondary mode `--window`: plays through the scrcpy WINDOW with real mouse clicks/drags
+and reads it with mss (needs `calib`, takes over the mouse). Add `--window` to any command below to use it.
 
   python bot.py calib           once: click TOP-LEFT then BOTTOM-RIGHT corner of the game picture in the scrcpy window
   python bot.py shot            save shot_debug.png (what the bot sees + station points) -> verify coordinates
@@ -62,8 +63,12 @@ def load_cal():
         CAL = json.load(open(CALIB))
     return CAL
 
+HL = None                                   # headless backend (headless.py) when active, else None = scrcpy window + mouse
+
 def grab():
     global _sct
+    if HL is not None:
+        return HL.frame()
     import mss
     if _sct is None:
         _sct = (mss.MSS if hasattr(mss, "MSS") else mss.mss)()
@@ -90,11 +95,15 @@ def taps(points, gap=TAP_GAP):
     note("tap", points)
     for p in points:
         check_stop()
+        if HL is not None:
+            HL.tap(p); time.sleep(gap); continue
         x, y = to_px(p); u32.SetCursorPos(x, y); time.sleep(0.012)
         mdown(); time.sleep(0.02); mup(); time.sleep(gap)
 
 def drag(src, dst, dur=DRAG_S):
     note("drag", [src, dst])
+    if HL is not None:
+        return HL.drag(src, dst, dur, check=check_stop)
     (x0, y0), (x1, y1) = to_px(src), to_px(dst)
     u32.SetCursorPos(x0, y0); time.sleep(0.015); mdown(); time.sleep(0.03)
     n = 8
@@ -122,7 +131,7 @@ def note(kind, pts):
 def adb(*a):
     cmd = ["adb"] + (["-s", SERIAL] if SERIAL else []) + list(a)
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=25).stdout
+        return subprocess.run(cmd, capture_output=True, timeout=25, stdin=subprocess.DEVNULL).stdout
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return b""
 
@@ -151,7 +160,7 @@ def start_logging():
     RUN["writer"] = cv2.VideoWriter(os.path.join(RUN["dir"], "annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 15, (1280, 576))
     try:
         cmd = ["adb"] + (["-s", SERIAL] if SERIAL else []) + ["shell", "screenrecord", "--time-limit", "170", "/sdcard/bot_run.mp4"]
-        RUN["rec"] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        RUN["rec"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         RUN["rec"] = None
 
@@ -370,16 +379,41 @@ def ask_count():
     except (ValueError, EOFError):
         return 0
 
-def run():
+def start_backend(headless):
+    """headless: scrcpy server sockets (no window/mouse). Otherwise: scrcpy window + real mouse (auto-calibrated)."""
+    global HL
+    if headless:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        from headless import Headless
+        HL = Headless(serial=SERIAL); HL.start()
+        print(f"headless: {HL.W}x{HL.H} video from the phone, no window or mouse needed")
+    else:
+        try:
+            auto_calibrate()
+        except Exception as e:
+            print("auto calibrate ข้าม:", e)
+
+def stop_backend():
+    global HL
+    if HL is not None:
+        HL.stop(); HL = None
+
+def run(headless=False):
+    k32 = ctypes.windll.kernel32
+    k32.SetThreadExecutionState(0x80000001)                  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: PC must not sleep while playing
     try:
-        auto_calibrate()
-    except Exception as e:
-        print("auto calibrate ข้าม:", e)
+        start_backend(headless)
+        run_loop(headless)
+    finally:
+        stop_backend(); k32.SetThreadExecutionState(0x80000000)
+
+def run_loop(headless):
     while True:
         n = ask_count()
         if n == 0:
             break
-        print("เริ่มใน 3 วินาที - ปล่อยเมาส์ไว้ กด Esc เพื่อหยุด"); time.sleep(3)
+        print("เริ่มใน 3 วินาที - " + ("ใช้เมาส์/พับจอได้ตามสบาย" if headless else "ปล่อยเมาส์ไว้") + " กด Esc เพื่อหยุด"); time.sleep(3)
         stop = False
         for i in range(n):
             print(f"--- รอบที่ {i + 1}/{n} ---")
@@ -474,7 +508,19 @@ def main():
     a = sys.argv[1:]
     if "--serial" in a:
         i = a.index("--serial"); SERIAL = a[i + 1]; del a[i:i + 2]
+    # default = headless (scrcpy server sockets: no window, no mouse). `--window` (or SCREEN_PILOT_BACKEND=window) = old window+mouse mode.
+    headless = not ("--window" in a or os.environ.get("SCREEN_PILOT_BACKEND") == "window")
+    a = [x for x in a if x not in ("--headless", "--window")]
     cmd = a[0] if a else "run"
+    if headless and cmd in ("shot", "test"):
+        start_backend(True)
+        try:
+            return main_cmd(cmd, a, headless)
+        finally:
+            stop_backend()
+    return main_cmd(cmd, a, headless)
+
+def main_cmd(cmd, a, headless):
     if cmd == "calib":
         if len(a) > 1 and a[1] == "manual" or not auto_calibrate():
             calib()
@@ -495,7 +541,7 @@ def main():
         for t in range(MAX_TRIES):
             finish(item, 0, (0.5, CUSTOMER_Y), t); time.sleep(RETRY_S)
     else:
-        run()
+        run(headless)
 
 if __name__ == "__main__":
     main()

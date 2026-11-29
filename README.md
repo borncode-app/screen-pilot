@@ -62,7 +62,12 @@ pip install -r requirements.txt
    `python bot.py shot` shows what the bot sees; then `python tools/make_template.py <name> <x> <y>` for
    `burger pizza cola chicken icecream fries hud start_btn`.
 5. Adapt the station coordinates (`S` in `bot.py`) to your game layout, check them with `python bot.py shot`.
-6. `python bot.py test <item>` to test one recipe, `python bot.py run` to play. **ESC stops.**
+6. **Default backend = headless** (no window, no mouse, works with the PC screen off): the bot starts the scrcpy server itself, reads the H.264
+   video socket (PyAV) and sends touch events on the control socket (`headless.py`). The scrcpy server version must match the bundled
+   `scrcpy-server` file; set `SCREEN_PILOT_SCRCPY_DIR` if your scrcpy is elsewhere. Tip: set Windows "when I close the lid" to *do nothing*;
+   the bot also asks Windows not to sleep while it plays. Steps 2-3 (window title, calibration) are only needed for the secondary
+   **`--window` mode**, which plays with real mouse clicks on the scrcpy window.
+7. `python bot.py test <item>` to test one recipe, `python bot.py run` to play (add `--window` for the window/mouse mode). **ESC stops.**
 
 `tools/record_clicks.py` records your own mouse clicks/drags on the window — handy to learn where stations are and how a human plays.
 
